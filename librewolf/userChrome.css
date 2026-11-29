@@ -315,6 +315,7 @@ hbox#nav-bar-customization-target {
 	max-width: var(--uc-sidebar-collapsed) !important;
 	width: var(--uc-sidebar-collapsed) !important;
 	margin-right: 0 !important;
+	padding: 0 !important;
 	overflow: hidden !important;
 	transition:
 		min-width var(--uc-sidebar-transition),
