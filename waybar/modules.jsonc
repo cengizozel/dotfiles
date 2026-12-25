@@ -47,6 +47,16 @@
         "on-click": "playerctl play-pause"
     },
 
+    "custom/light": {
+        "exec": "python3 ~/.config/waybar/scripts/light.py",
+        "return-type": "json",
+        "restart-interval": 10,
+        "on-click": "python3 ~/.config/waybar/scripts/light.py toggle",
+        "on-scroll-up": "python3 ~/.config/waybar/scripts/light.py up",
+        "on-scroll-down": "python3 ~/.config/waybar/scripts/light.py down",
+        "cursor": true
+    },
+
     "custom/network": {
         "exec": "python3 ~/.config/waybar/scripts/network.py",
         "interval": 2,

@@ -19,6 +19,7 @@
 
 /* Standard pill, all modules share the same base */
 #nav,
+#custom-light,
 #custom-network,
 #custom-notification,
 #custom-clock,
@@ -29,6 +30,10 @@
     padding: 4px 14px;
     margin: 0 4px;
 }
+
+#custom-light { font-size: 17px; }
+#custom-light.off,
+#custom-light.unavailable { color: @inactive; }
 
 #custom-volume.icon   { font-size: 17px; }
 #custom-volume.percent { font-size: 14px; }
