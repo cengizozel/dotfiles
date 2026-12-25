@@ -5,13 +5,17 @@
 #   secret-tool store --label=... service homeassistant user url
 #   secret-tool store --label=... service homeassistant user waybar
 import asyncio
+import fcntl
 import json
+import os
 import subprocess
 import sys
+import time
 import urllib.request
 
 ENTITY = 'light.cengiz_light'
 STEP = 10  # brightness percent per scroll notch
+CACHE = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'waybar-light.json')
 ON, OFF = '󰌵', '󰌶'
 
 def secret(user):
@@ -20,16 +24,36 @@ def secret(user):
 
 URL, TOKEN = secret('url'), secret('waybar')
 
-def command(action):
-    service, data = {
-        'toggle': ('toggle', {}),
-        'up': ('turn_on', {'brightness_step_pct': STEP}),
-        'down': ('turn_on', {'brightness_step_pct': -STEP}),
-    }[action]
-    data['entity_id'] = ENTITY
-    req = urllib.request.Request(f'{URL}/api/services/light/{service}', json.dumps(data).encode(),
+def api(path, data=None):
+    req = urllib.request.Request(f'{URL}/api/{path}', json.dumps(data).encode() if data else None,
                                  {'Authorization': f'Bearer {TOKEN}', 'Content-Type': 'application/json'})
-    urllib.request.urlopen(req, timeout=5)
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.load(r)
+
+def command(action):
+    if action == 'toggle':
+        api('services/light/toggle', {'entity_id': ENTITY})
+        return
+    # Scroll steps queue behind a lock and build on the last target, because the
+    # bulb fades for a moment and Home Assistant keeps reporting the old value.
+    with open(CACHE, 'a+') as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        try:
+            cached = json.loads(f.read())
+        except ValueError:
+            cached = {}
+        if time.time() - cached.get('time', 0) < 3:
+            base = cached['brightness']
+        else:
+            state = api(f'states/{ENTITY}')
+            base = (state['attributes'].get('brightness') or 0) if state['state'] == 'on' else 0
+        step = round(255 * STEP / 100) * (1 if action == 'up' else -1)
+        target = max(3, min(255, base + step))
+        api('services/light/turn_on', {'entity_id': ENTITY, 'brightness': target})
+        f.seek(0)
+        f.truncate()
+        f.write(json.dumps({'brightness': target, 'time': time.time()}))
 
 def render(state):
     attrs = state.get('attributes', {}) if state else {}
