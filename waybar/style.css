@@ -32,6 +32,7 @@
 }
 
 #custom-light { font-size: 17px; }
+#custom-light.percent { font-size: 14px; }
 #custom-light.off,
 #custom-light.unavailable { color: @inactive; }
 

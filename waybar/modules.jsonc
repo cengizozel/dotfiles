@@ -54,7 +54,8 @@
         "on-click": "python3 ~/.config/waybar/scripts/light.py toggle",
         "on-scroll-up": "python3 ~/.config/waybar/scripts/light.py up",
         "on-scroll-down": "python3 ~/.config/waybar/scripts/light.py down",
-        "cursor": true
+        "cursor": true,
+        "tooltip": false
     },
 
     "custom/network": {

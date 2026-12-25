@@ -17,6 +17,7 @@ ENTITY = 'light.cengiz_light'
 STEP = 10  # brightness percent per scroll notch
 CACHE = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'waybar-light.json')
 ON, OFF = '󰌵', '󰌶'
+PERCENT_FOR = 1.5  # seconds to show the percent after a change
 
 def secret(user):
     return subprocess.run(['secret-tool', 'lookup', 'service', 'homeassistant', 'user', user],
@@ -43,34 +44,40 @@ def command(action):
             cached = json.loads(f.read())
         except ValueError:
             cached = {}
-        if time.time() - cached.get('time', 0) < 3:
-            base = cached['brightness']
+        if 'pct' in cached and time.time() - cached['time'] < 3:
+            pct = cached['pct']
         else:
             state = api(f'states/{ENTITY}')
-            base = (state['attributes'].get('brightness') or 0) if state['state'] == 'on' else 0
-        step = round(255 * STEP / 100) * (1 if action == 'up' else -1)
-        target = max(3, min(255, base + step))
-        api('services/light/turn_on', {'entity_id': ENTITY, 'brightness': target})
+            on = state['state'] == 'on'
+            pct = round((state['attributes'].get('brightness') or 0) / 255 * 100) if on else 0
+        # Snap to the next multiple of STEP, with 1% as the floor.
+        if action == 'up':
+            target = min(100, (pct // STEP + 1) * STEP)
+        else:
+            target = max(1, (pct - 1) // STEP * STEP)
+        api('services/light/turn_on', {'entity_id': ENTITY, 'brightness_pct': target})
         f.seek(0)
         f.truncate()
-        f.write(json.dumps({'brightness': target, 'time': time.time()}))
+        f.write(json.dumps({'pct': target, 'time': time.time()}))
 
-def render(state):
-    attrs = state.get('attributes', {}) if state else {}
-    name = attrs.get('friendly_name', ENTITY)
+def render(state, show_percent=False):
     s = state['state'] if state else 'unavailable'
     if s == 'on':
-        pct = round((attrs.get('brightness') or 0) / 255 * 100)
+        attrs = state['attributes']
         rgb = attrs.get('rgb_color')
-        text = f"<span color='#{''.join(f'{c:02x}' for c in rgb)}'>{ON}</span>" if rgb else ON
-        out = {'text': text, 'tooltip': f'{name}: {pct}%', 'class': 'on'}
+        if show_percent:
+            text = f"{round((attrs.get('brightness') or 0) / 255 * 100)}%"
+        else:
+            text = f"<span color='#{''.join(f'{c:02x}' for c in rgb)}'>{ON}</span>" if rgb else ON
+        out = {'text': text, 'class': 'percent' if show_percent else 'on'}
     else:
-        out = {'text': OFF, 'tooltip': f'{name}: {s}', 'class': s if s == 'off' else 'unavailable'}
+        out = {'text': OFF, 'class': s if s == 'off' else 'unavailable'}
     print(json.dumps(out), flush=True)
 
 async def follow():
     import websockets
     ws_url = URL.replace('http', 'ws', 1) + '/api/websocket'
+    revert = None
     while True:
         try:
             async with websockets.connect(ws_url) as ws:
@@ -87,7 +94,14 @@ async def follow():
                     if msg.get('id') == 1 and msg.get('type') == 'result':
                         render(next((s for s in msg['result'] if s['entity_id'] == ENTITY), None))
                     elif msg.get('type') == 'event':
-                        render(msg['event']['variables']['trigger']['to_state'])
+                        # Show the percent after a change, then the icon again,
+                        # like the volume module. No tooltip: GTK re-showing it
+                        # on every update swallows the next scroll event.
+                        state = msg['event']['variables']['trigger']['to_state']
+                        render(state, show_percent=True)
+                        if revert:
+                            revert.cancel()
+                        revert = asyncio.get_running_loop().call_later(PERCENT_FOR, render, state)
         except (OSError, websockets.exceptions.WebSocketException):
             render(None)
             await asyncio.sleep(10)
